@@ -9,7 +9,6 @@ const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || '*';
 
 app.use(express.json({ limit: '1mb' }));
 
-// إعداد رؤوس CORS
 app.use((req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', ALLOWED_ORIGIN);
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -21,7 +20,6 @@ app.use((req, res, next) => {
   next();
 });
 
-// فحص حالة الخدمة
 app.get('/', (req, res) => {
   res.status(200).json({
     status: 'ok',
@@ -29,7 +27,6 @@ app.get('/', (req, res) => {
   });
 });
 
-// مسار الدردشة الوسيط
 app.post('/api/chat', async (req, res) => {
   try {
     if (!SOVEREIGN_API_KEY) {
