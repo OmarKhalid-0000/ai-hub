@@ -1,73 +1,90 @@
-
-
-
-رمز JS
-server-fixed
 import express from 'express';
 
 const app = express();
-app.use(express.json());
+const PORT = process.env.PORT || 10000;
+const SOVEREIGN_API_KEY = process.env.SOVEREIGN_API_KEY;
+const SOVEREIGN_API_URL =
+  process.env.SOVEREIGN_API_URL || 'https://api.openai.com/v1/chat/completions';
+const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || '*';
 
+app.use(express.json({ limit: '1mb' }));
+
+// إعداد رؤوس CORS
 app.use((req, res, next) => {
-  res.header('Access-Control-Allow-Origin', '*');
-  res.header('Access-Control-Allow-Headers', 'Content-Type');
-  res.header('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  if (req.method === 'OPTIONS') return res.sendStatus(204);
+  res.setHeader('Access-Control-Allow-Origin', ALLOWED_ORIGIN);
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+
+  if (req.method === 'OPTIONS') {
+    return res.sendStatus(204);
+  }
   next();
 });
 
+// فحص حالة الخدمة
 app.get('/', (req, res) => {
-  res.json({ status: 'ok', service: 'ai-hub-proxy' });
+  res.status(200).json({
+    status: 'ok',
+    service: 'ai-hub-proxy'
+  });
 });
 
+// مسار الدردشة الوسيط
 app.post('/api/chat', async (req, res) => {
-  const { model, prompt, history } = req.body;
-  const apiKey = process.env.SOVEREIGN_API_KEY;
-
-  if (!apiKey) {
-    return res.status(500).json({ error: 'SOVEREIGN_API_KEY is not configured' });
-  }
-  if (!prompt || typeof prompt !== 'string') {
-    return res.status(400).json({ error: 'Prompt is required' });
-  }
-
   try {
-    const messages = Array.isArray(history)
-      ? history.flatMap((h) => [
-          ...(h?.prompt ? [{ role: 'user', content: h.prompt }] : []),
-          ...(h?.answer ? [{ role: 'assistant', content: h.answer }] : [])
-        ])
-      : [];
-    messages.push({ role: 'user', content: prompt });
-
-    const response = await fetch('https://app.sovereigncrm.ai/api/chat', {
-      method: 'POST',
-      headers: {
-        'X-API-Key': apiKey,
-        'Authorization': `Bearer ${apiKey}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({ model, prompt, messages })
-    });
-
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      return res.status(response.status).json({ error: data.detail || data.error || 'Sovereign API error' });
+    if (!SOVEREIGN_API_KEY) {
+      return res.status(500).json({
+        error: 'SOVEREIGN_API_KEY is not configured'
+      });
     }
 
-    const replyText =
-      data.text ??
-      data.response ??
-      data.message ??
-      data.choices?.[0]?.message?.content ??
-      (typeof data === 'string' ? data : JSON.stringify(data));
+    const { model, prompt, history = [] } = req.body || {};
 
-    res.json({ text: replyText });
+    if (!prompt || typeof prompt !== 'string' || !prompt.trim()) {
+      return res.status(400).json({
+        error: 'prompt is required'
+      });
+    }
+
+    const messages = [
+      ...(Array.isArray(history) ? history : []),
+      { role: 'user', content: prompt.trim() }
+    ];
+
+    const upstreamResponse = await fetch(SOVEREIGN_API_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${SOVEREIGN_API_KEY}`
+      },
+      body: JSON.stringify({
+        model: model || 'gpt-4o-mini',
+        messages
+      })
+    });
+
+    const data = await upstreamResponse.json().catch(() => ({}));
+
+    if (!upstreamResponse.ok) {
+      return res.status(upstreamResponse.status).json({
+        error: data?.error?.message || data?.error || 'Upstream provider error'
+      });
+    }
+
+    const text =
+      data?.choices?.[0]?.message?.content ??
+      data?.text ??
+      data?.output_text ??
+      '';
+
+    return res.status(200).json({ text });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return res.status(500).json({
+      error: err?.message || 'Internal server error'
+    });
   }
 });
 
-const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log(`Server listening on ${PORT}`));
-جارٍ تحليل البيانات
+app.listen(PORT, () => {
+  console.log(`Server listening on ${PORT}`);
+});
