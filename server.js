@@ -1,3 +1,8 @@
+
+
+
+رمز JS
+server-fixed
 import express from 'express';
 
 const app = express();
@@ -65,3 +70,4 @@ app.post('/api/chat', async (req, res) => {
 
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => console.log(`Server listening on ${PORT}`));
+جارٍ تحليل البيانات
