@@ -1,5 +1,3 @@
-
-server
 const express = require('express');
 const cors = require('cors');
 require('dotenv').config();
@@ -13,7 +11,6 @@ const BASE_URL = (process.env.SOVEREIGNEG_BASE_URL || '').replace(/\/+$/, '');
 app.use(cors());
 app.use(express.json({ limit: '2mb' }));
 
-// فحص جاهزية الخادم
 app.get('/health', (req, res) => {
   res.json({
     ok: true,
@@ -21,7 +18,6 @@ app.get('/health', (req, res) => {
   });
 });
 
-// نقطة استقبال الرسائل من الواجهة الأمامية وتمريرها لـ Sovereign API
 app.post('/api/chat', async (req, res) => {
   try {
     if (!API_KEY || !BASE_URL) {
