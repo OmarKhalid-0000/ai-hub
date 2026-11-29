@@ -9,6 +9,16 @@ const PORT = process.env.PORT || 3000;
 const API_KEY = process.env.SOVEREIGNEG_API_KEY;
 const BASE_URL = (process.env.SOVEREIGNEG_BASE_URL || '').replace(/\/+$/, '');
 
+// عدّل أسماء النماذج هنا لتطابق الأسماء المعتمدة في بوابة Sovereign API لديك
+const MODEL_MAP = {
+  chatgpt: 'gpt-4o-mini',
+  gemini: 'gemini-2.0-flash',
+  claude: 'claude-3-5-haiku-latest',
+  deepseek: 'deepseek-chat',
+  grok: 'grok-2-latest',
+  copilot: 'gpt-4o'
+};
+
 app.use(cors());
 app.use(express.json({ limit: '2mb' }));
 app.use(express.static(__dirname));
@@ -24,6 +34,23 @@ app.get('/health', (req, res) => {
   });
 });
 
+function normalizeMessages({ messages, prompt, history }) {
+  if (Array.isArray(messages) && messages.length > 0) {
+    return messages;
+  }
+  const built = [];
+  if (Array.isArray(history)) {
+    for (const h of history) {
+      if (h?.prompt) built.push({ role: 'user', content: h.prompt });
+      if (h?.answer) built.push({ role: 'assistant', content: h.answer });
+    }
+  }
+  if (typeof prompt === 'string' && prompt.trim()) {
+    built.push({ role: 'user', content: prompt.trim() });
+  }
+  return built;
+}
+
 app.post('/api/chat', async (req, res) => {
   try {
     if (!API_KEY || !BASE_URL) {
@@ -32,13 +59,16 @@ app.post('/api/chat', async (req, res) => {
       });
     }
 
-    const { model, messages, temperature = 0.7 } = req.body;
+    const { model, messages, prompt, history, temperature = 0.7 } = req.body || {};
+    const finalMessages = normalizeMessages({ messages, prompt, history });
 
-    if (!model || !Array.isArray(messages) || messages.length === 0) {
+    if (!model || finalMessages.length === 0) {
       return res.status(400).json({
-        error: 'Both "model" and a non-empty "messages" array are required'
+        error: 'Both "model" and a non-empty "messages" array (or "prompt") are required'
       });
     }
+
+    const upstreamModel = MODEL_MAP[model] || model;
 
     const upstreamResponse = await fetch(`${BASE_URL}/chat/completions`, {
       method: 'POST',
@@ -47,8 +77,8 @@ app.post('/api/chat', async (req, res) => {
         'Authorization': `Bearer ${API_KEY}`
       },
       body: JSON.stringify({
-        model,
-        messages,
+        model: upstreamModel,
+        messages: finalMessages,
         temperature
       })
     });
@@ -70,7 +100,9 @@ app.post('/api/chat', async (req, res) => {
 
     return res.json({
       model,
+      upstreamModel,
       reply,
+      text: reply,
       raw: data
     });
   } catch (err) {
