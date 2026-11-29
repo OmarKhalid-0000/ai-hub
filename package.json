@@ -1,0 +1,15 @@
+
+{
+  "name": "ai-hub-sovereign-backend",
+  "version": "1.0.0",
+  "description": "Express proxy backend for unified 6-model AI Hub",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.1"
+  }
+}
