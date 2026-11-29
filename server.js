@@ -13,7 +13,7 @@ const MODEL_MAP = {
   chatgpt: 'gpt-4o-mini',
   gemini: 'gemini-2.5-flash',
   claude: 'claude-haiku-4.5',
-  deepseek: 'deepseek-v4-flash-0731',
+  deepseek: 'deepseek-v4-flash-vision-exp',
   grok: 'grok-4.7',
   copilot: 'gpt-4o'
 };
