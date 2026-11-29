@@ -457,43 +457,32 @@ const esc = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const active = () => state.chats.find(c=>c.id===state.activeId);
 
 /* =====================================================================
-   4) Model call layer — REPLACE THIS to use real APIs
-   ---------------------------------------------------------------------
-   Never put API keys in front-end code. Call your own backend, e.g.:
-     const r = await fetch('/api/chat', {method:'POST',
-        headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({model: model.id, prompt, history})});
-     return (await r.json()).text;
-   Your server then talks to OpenAI / Google / Anthropic / DeepSeek / xAI / Microsoft.
+   4) Model call layer
    ===================================================================== */
-async function callModel(model, prompt, history){
-  await new Promise(r=>setTimeout(r, 500 + Math.random()*1800)); // simulated latency
-  return mockAnswer(model, prompt);
-}
-function mockAnswer(model, p){
-  const ar = state.lang==='ar';
-  const q = p.length>70 ? p.slice(0,70)+'…' : p;
-  const T = {
-   structured: ar ?
-    `**ملخص سريع:** إليك معالجة منظمة لسؤالك «${q}».\n- **الفكرة الأساسية:** حدّد الهدف أولاً ثم قسّم المشكلة إلى أجزاء صغيرة.\n- **الخطوات:** ابدأ بأبسط حل ممكن، اختبره، ثم حسّنه تدريجياً.\n- **نصيحة:** وثّق ما تتعلمه في كل خطوة.\nهل تريد أن أتوسع في نقطة معينة؟` :
-    `**Quick summary:** here is a structured take on “${q}”.\n- **Core idea:** define the goal first, then split the problem into small parts.\n- **Steps:** start with the simplest workable solution, test it, then iterate.\n- **Tip:** document what you learn at each step.\nWant me to expand on any point?`,
-   multimodal: ar ?
-    `سؤال جيد! بخصوص «${q}»:\n1. **السياق:** تتقاطع الإجابة مع عدة مصادر ومجالات، لذلك أنصح بالنظر إليها من أكثر من زاوية.\n2. **أمثلة:** يمكن دعم الفهم بصور أو مخططات أو مقاطع قصيرة.\n3. **تطبيق عملي:** جرّب المفهوم على مثال حقيقي قريب منك.\n4. **مراجع:** راجع مصادر حديثة للتأكد من التفاصيل.\nيمكنني أيضاً تحليل صورة أو ملف إن أرفقته.` :
-    `Good question! On “${q}”:\n1. **Context:** the answer spans several sources and fields, so look at it from more than one angle.\n2. **Examples:** images, charts or short clips can deepen understanding.\n3. **Practice:** try the idea on a real example near you.\n4. **References:** check recent sources to confirm details.\nI can also analyze an image or file if you attach one.`,
-   careful: ar ?
-    `سأتناول «${q}» بتأنٍّ.\n\nأولاً، من المهم توضيح ما نعرفه وما لا نعرفه؛ فالإجابة تعتمد على السياق والهدف الذي تقصده. بناءً على ذلك، أرى أن أفضل مقاربة هي الموازنة بين البساطة والدقة، وعدم التضحية بأحدهما من أجل الآخر.\n\nإن أردت، أخبرني بمزيد من التفاصيل عن حالتك لأقدّم لك إجابة أدق وأكثر فائدة.` :
-    `Let me think through “${q}” carefully.\n\nFirst, it helps to separate what we know from what we don't; the answer depends on your context and goal. Given that, I'd balance simplicity and accuracy rather than sacrifice one for the other.\n\nIf you share more detail about your situation, I can give a more precise and useful answer.`,
-   reasoning: ar ?
-    `**التحليل:** لنفكك «${q}» منطقياً.\n1. نحدد المعطيات والقيود.\n2. نستبعد الحلول غير الممكنة.\n3. نقارن البدائل المتبقية من حيث الكلفة والفائدة.\n4. نختار الأقل كلفة والأعلى أثراً.\n**النتيجة:** الخيار الثالث هو الأكفأ في أغلب الحالات.\n- كلفة منخفضة\n- أداء قوي\n- سهل التوسع لاحقاً` :
-    `**Analysis:** let's break down “${q}” logically.\n1. Identify the givens and constraints.\n2. Rule out infeasible options.\n3. Compare the remaining ones on cost and benefit.\n4. Pick the cheapest, highest-impact one.\n**Result:** the third option is the most efficient in most cases.\n- Low cost\n- Strong performance\n- Easy to scale later`,
-   witty: ar ?
-    `بصراحة؟ «${q}» سؤال أحلى مما يبدو 😄\nالخلاصة المباشرة: لا تعقّد الأمور. جرّب أسرع طريق، فإن فشل، فقد تعلمت شيئاً بسرعة. وإن أردت آخر الأخبار حول الموضوع فقد أبحث لك في المنشورات الجارية.` :
-    `Honestly? “${q}” is a better question than it looks 😄\nShort version: don't overcomplicate it. Try the fastest route; if it fails, you learned something quickly. And if you want the latest chatter on it, I can dig through what's trending.`,
-   productivity: ar ?
-    `إليك خطة عملية لـ «${q}»:\n- **الآن:** جهّز ملفاً واحداً يجمع المتطلبات.\n- **خلال اليوم:** أنشئ جدولاً بالمهام والمواعيد.\n- **هذا الأسبوع:** شاركه مع الفريق واطلب الملاحظات.\nيمكنني تحويل هذا إلى جدول Excel أو عرض PowerPoint أو مسودة بريد إلكتروني.` :
-    `Here's a practical plan for “${q}”:\n- **Now:** prepare one file collecting the requirements.\n- **Today:** build a table of tasks and deadlines.\n- **This week:** share it with the team and gather feedback.\nI can turn this into an Excel sheet, a PowerPoint deck or an email draft.`
-  };
-  return T[model.style];
+async function callModel(model, prompt, history) {
+  const res = await fetch('/api/chat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: model.id,
+      prompt,
+      history,
+      messages: [
+        ...history.flatMap(h => [
+          ...(h.prompt ? [{ role: 'user', content: h.prompt }] : []),
+          ...(h.answer ? [{ role: 'assistant', content: h.answer }] : [])
+        ]),
+        { role: 'user', content: prompt }
+      ]
+    })
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `HTTP ${res.status}`);
+  }
+
+  return data.reply ?? data.text ?? '';
 }
 
 /* =====================================================================
