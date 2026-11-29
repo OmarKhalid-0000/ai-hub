@@ -11,10 +11,10 @@ const BASE_URL = (process.env.SOVEREIGNEG_BASE_URL || '').replace(/\/+$/, '');
 
 const MODEL_MAP = {
   chatgpt: 'gpt-4o-mini',
-  gemini: 'gemini-2.0-flash',
-  claude: 'claude-3-5-haiku-latest',
-  deepseek: 'deepseek-chat',
-  grok: 'grok-2-latest',
+  gemini: 'gemini-2.5-flash',
+  claude: 'claude-haiku-4.5',
+  deepseek: 'deepseek-v4-flash-0731',
+  grok: 'grok-4.7',
   copilot: 'gpt-4o'
 };
 
