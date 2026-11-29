@@ -6,10 +6,9 @@ require('dotenv').config();
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-const API_KEY = process.env.SOVEREIGNEG_API_KEY;
+const API_KEY = process.env.SOVEREIGNEG_API_KEY || process.env.SOVEREIGN_API_KEY;
 const BASE_URL = (process.env.SOVEREIGNEG_BASE_URL || '').replace(/\/+$/, '');
 
-// عدّل أسماء النماذج هنا لتطابق الأسماء المعتمدة في بوابة Sovereign API لديك
 const MODEL_MAP = {
   chatgpt: 'gpt-4o-mini',
   gemini: 'gemini-2.0-flash',
@@ -55,7 +54,7 @@ app.post('/api/chat', async (req, res) => {
   try {
     if (!API_KEY || !BASE_URL) {
       return res.status(500).json({
-        error: 'Missing SOVEREIGNEG_API_KEY or SOVEREIGNEG_BASE_URL on server'
+        error: 'Missing API key or SOVEREIGNEG_BASE_URL on server'
       });
     }
 
