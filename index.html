@@ -121,6 +121,10 @@ html[data-theme="dark"] .theme-btn .moon{display:none}
 .greet{text-align:center;padding:0 0 26px;animation:rise .6s var(--ease) both}
 .greet .logo{width:54px;height:54px;margin:0 auto 10px;display:block;stroke:none;fill:none;--logo-bg:var(--bg)}
 @keyframes spin{to{transform:rotate(360deg)}}
+.spin{width:13px;height:13px;border-radius:50%;border:2px solid currentColor;border-top-color:transparent;display:inline-block;animation:spin .7s linear infinite;flex:none}
+.badge.live{display:inline-flex;align-items:center;gap:6px}
+.load-box{display:flex;align-items:center;gap:10px;padding:10px 0 6px;color:var(--muted);font-size:13.5px}
+.load-box .spin{width:16px;height:16px;color:var(--accent)}
 .greet h1{font-family:var(--serif);font-weight:400;font-size:clamp(30px,5vw,44px);line-height:1.25;letter-spacing:-.015em}
 html[lang="ar"] .greet h1{font-weight:500}
 .greet p{color:var(--muted);margin-top:10px;font-size:15.5px}
@@ -390,7 +394,7 @@ const I18N = {
   s1:'لخّص', s2:'اشرح', s3:'اكتب كود', s4:'خطّط',
   s1p:'لخّص لي فكرة مقال طويل في خمس نقاط واضحة', s2p:'اشرح لي الحوسبة الكمومية ببساطة كأنني في الـ12',
   s3p:'اكتب دالة بلغة Python تزيل العناصر المكررة من قائمة مع الحفاظ على الترتيب', s4p:'اقترح خطة عمل لمدة 30 يوماً لإطلاق متجر إلكتروني صغير',
-  thinking:'يفكر…', copy:'نسخ', copied:'تم النسخ', retry:'إعادة',
+  thinking:'يفكر…', retrying:'بانتظار الدور…', copy:'نسخ', copied:'تم النسخ', retry:'إعادة',
   compareTitle:'مقارنة الأجوبة', hide:'إخفاء', model:'النموذج', time:'الزمن', words:'الكلمات', points:'النقاط', speed:'السرعة (كلمة/ث)',
   pickBest:'اختر الأفضل برأيك:',
   cmpPick:'اختر النماذج التي تريد مقارنتها (اثنان أو أكثر)', cmpAnswers:'الأجوبة جنباً إلى جنب', cmpSim:'تشابه المضمون بين الأجوبة',
@@ -416,7 +420,7 @@ const I18N = {
   s1:'Summarize', s2:'Explain', s3:'Write code', s4:'Plan',
   s1p:'Summarize the idea of a long article in five clear points', s2p:'Explain quantum computing simply, as if I were 12',
   s3p:'Write a Python function that removes duplicates from a list while keeping order', s4p:'Suggest a 30-day plan to launch a small online store',
-  thinking:'Thinking…', copy:'Copy', copied:'Copied', retry:'Retry',
+  thinking:'Thinking…', retrying:'Waiting in queue…', copy:'Copy', copied:'Copied', retry:'Retry',
   compareTitle:'Answer comparison', hide:'Hide', model:'Model', time:'Time', words:'Words', points:'Points', speed:'Speed (w/s)',
   pickBest:'Pick the best in your view:',
   cmpPick:'Choose which models to compare (two or more)', cmpAnswers:'Answers side by side', cmpSim:'Content similarity between answers',
@@ -598,9 +602,13 @@ function greetHTML(){
 function answerHTML(r,id){
   const m=M(id), a=r.answers[id];
   let body;
-  if(!a || (!a.text && !a.done)) body=`<div class="skel"><i></i><i></i><i></i></div>`;
-  else body=`<div class="${a.done?'':'caret'}">${md(a.text)}</div>`;
-  const badge = !a ? '' : a.done ? `<span class="badge ok">✓</span>` : `<span class="badge live">${t('thinking')}</span>`;
+  if(!a || (!a.text && !a.done)){
+    const msg = a?.retrying ? t('retrying') : t('thinking');
+    body=`<div class="load-box"><span class="spin"></span><span>${msg}</span></div><div class="skel"><i></i><i></i><i></i></div>`;
+  } else {
+    body=`<div class="${a.done?'':'caret'}">${md(a.text)}</div>`;
+  }
+  const badge = !a ? '' : a.done ? `<span class="badge ok">✓</span>` : `<span class="badge live"><span class="spin"></span><span>${a.retrying ? t('retrying') : t('thinking')}</span></span>`;
   return `<article class="ans${r.best===id?' best':''}" id="ans-${r.id}-${id}">
     <div class="ans-h"><div class="mono-ic" style="${monoStyle(id)}">${modelIcon(id)}</div><span class="nm">${m.name}</span>${badge}</div>
     <div class="ans-b">${body}</div>
@@ -719,12 +727,33 @@ async function send(promptText){
 }
 async function runModel(c,r,id,isRetry){
   const t0=performance.now();
-  r.answers[id]={text:'',done:false,ms:0};
+  const idx=r.models.indexOf(id);
+  r.answers[id]={text:'',done:false,ms:0,retrying:false};
   if(isRetry) refreshAnswer(r,id);
   const history=c.rounds.slice(0,c.rounds.indexOf(r)).map(x=>({prompt:x.prompt,answer:x.answers[id]?.text}));
+  if(!isRetry && idx>0){
+    await new Promise(res=>setTimeout(res, idx*450));
+  }
   let full;
-  try{ full=await callModel(M(id),r.prompt,history) }
-  catch(e){ full=(state.lang==='ar'?'تعذّر الحصول على رد: ':'Could not get a reply: ')+e.message }
+  const maxRetries=4;
+  for(let attempt=0; attempt<=maxRetries; attempt++){
+    try{
+      full=await callModel(M(id),r.prompt,history);
+      break;
+    }catch(e){
+      const msg=String(e?.message||e);
+      const isBusy=/too many requests|in flight|429|rate|busy|timeout|503|502/i.test(msg);
+      if(isBusy && attempt<maxRetries){
+        r.answers[id].retrying=true;
+        refreshAnswer(r,id);
+        await new Promise(res=>setTimeout(res, 1500*(attempt+1) + Math.random()*500));
+        continue;
+      }
+      full=(state.lang==='ar'?'تعذّر الحصول على رد: ':'Could not get a reply: ')+msg;
+      break;
+    }
+  }
+  r.answers[id].retrying=false;
   const ms=performance.now()-t0; const a=r.answers[id];
   const step=Math.max(2,Math.ceil(full.length/70)); let i=0;
   await new Promise(res=>{
