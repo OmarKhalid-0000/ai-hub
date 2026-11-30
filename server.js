@@ -8,7 +8,8 @@ const PORT = process.env.PORT || 3000;
 
 const API_KEY = process.env.SOVEREIGNEG_API_KEY || process.env.SOVEREIGN_API_KEY;
 const BASE_URL = (process.env.SOVEREIGNEG_BASE_URL || '').replace(/\/+$/, '');
-const TAVILY_API_KEY = process.env.TAVILY_API_KEY;
+const TAVILY_API_KEY =
+  process.env.TAVILY_API_KEY || 'tvly-253PK9-L73RPiIi4jNO3ID7lNceOeZbx7yX0HN9JcqOA2Vqzt';
 
 const MODEL_MAP = {
   chatgpt: 'gpt-6.2-sol',
@@ -16,7 +17,7 @@ const MODEL_MAP = {
   claude: 'claude-sonnet-5.5',
   deepseek: 'deepseek-v4.1-flash-1017',
   grok: 'grok-4.7',
-  copilot: 'GPT-5.6'
+  copilot: 'gpt-4o'
 };
 
 const searchCache = new Map();
@@ -33,73 +34,41 @@ app.get('/health', (req, res) => {
   res.json({
     ok: true,
     configured: Boolean(API_KEY && BASE_URL),
-    webSearchConfigured: Boolean(TAVILY_API_KEY || true)
+    webSearchConfigured: Boolean(TAVILY_API_KEY)
   });
 });
 
 async function searchWeb(query) {
   const cleanQuery = query.trim();
   const cacheKey = `${cleanQuery.toLowerCase()}|${new Date().toISOString().slice(0, 13)}`;
-  const cached = searchCache.get(cacheKey);
+  const cached = searchCache.get(key);
   if (cached && Date.now() - cached.ts < 5 * 60 * 1000) {
     return cached.text;
   }
 
-  if (TAVILY_API_KEY) {
-    const res = await fetch('https://api.tavily.com/search', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        api_key: TAVILY_API_KEY,
-        query: cleanQuery,
-        search_depth: 'advanced',
-        max_results: 6
-      })
-    });
-    const data = await res.json().catch(() => ({}));
-    if (res.ok && Array.isArray(data.results) && data.results.length) {
-      const formatted = data.results
-        .map((r, i) =>
-          `[${i + 1}] ${r.title || ''}${r.published_date ? ` (${r.published_date})` : ''}\n` +
-          `${r.content || ''}\nالمصدر: ${r.url || ''}`
-        )
-        .join('\n\n');
-      searchCache.set(cacheKey, { ts: Date.now(), text: formatted });
-      return formatted;
-    }
-  }
-
-  const ddgUrl = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(cleanQuery)}&df=m`;
-  const ddgRes = await fetch(ddgUrl, {
-    headers: {
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
-    }
+  const res = await fetch('https://api.tavily.com/search', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      api_key: TAVILY_API_KEY,
+      query: cleanQuery,
+      search_depth: 'advanced',
+      max_results: 6
+    })
   });
 
-  if (!ddgRes.ok) {
-    throw new Error(`Web search failed (HTTP ${ddgRes.status})`);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.error || `Tavily search failed (HTTP ${res.status})`);
   }
 
-  const html = await ddgRes.text();
-  const items = [];
-  const blockRegex = /<div[^>]*class="[^"]*result[^"]*"[^>]*>([\s\S]*?)<\/div>\s*<\/div>/gi;
-  let m;
-  while ((m = blockRegex.exec(html)) && items.length < 6) {
-    const block = m[1];
-    const titleMatch = block.match(/<a[^>]*class="result__a"[^>]*>([\s\S]*?)<\/a>/i);
-    const snipMatch = block.match(/<a[^>]*class="result__snippet"[^>]*>([\s\S]*?)<\/a>/i);
-    const urlMatch = block.match(/<a[^>]*class="result__url"[^>]*>([\s\S]*?)<\/a>/i);
+  const formatted = (data.results || [])
+    .map((r, i) =>
+      `[${i + 1}] ${r.title || ''}${r.published_date ? ` (${r.published_date})` : ''}\n` +
+      `${r.content || ''}\nالمصدر: ${r.url || ''}`
+    )
+    .join('\n\n');
 
-    const title = titleMatch ? titleMatch[1].replace(/<[^>]+>/g, '').trim() : '';
-    const snippet = snipMatch ? snipMatch[1].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim() : '';
-    const url = urlMatch ? urlMatch[1].replace(/<[^>]+>/g, '').trim() : '';
-
-    if (snippet || title) {
-      items.push(`[${items.length + 1}] ${title}\n${snippet}${url ? `\nالمصدر: ${url}` : ''}`);
-    }
-  }
-
-  const formatted = items.join('\n\n');
   if (formatted) {
     searchCache.set(cacheKey, { ts: Date.now(), text: formatted });
   }
@@ -179,6 +148,7 @@ app.post('/api/chat', async (req, res) => {
     if (webSearch && searchQuery) {
       try {
         webContext = await searchWeb(searchQuery);
+        console.log('webContext length:', webContext.length);
       } catch (searchErr) {
         console.warn('Web search skipped:', searchErr.message);
       }
