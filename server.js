@@ -41,7 +41,7 @@ app.get('/health', (req, res) => {
 async function searchWeb(query) {
   const cleanQuery = query.trim();
   const cacheKey = `${cleanQuery.toLowerCase()}|${new Date().toISOString().slice(0, 13)}`;
-  const cached = searchCache.get(key);
+  const cached = searchCache.get(cacheKey);
   if (cached && Date.now() - cached.ts < 5 * 60 * 1000) {
     return cached.text;
   }
@@ -103,29 +103,17 @@ function normalizeMessages({ messages, prompt, history, webContext }) {
         baseMessages[i] = {
           ...baseMessages[i],
           content:
-            `نتائج البحث الحديثة:\n\n${webContext}\n\nسؤال المستخدم:\n${originalUserText}`
+            `التاريخ الحالي: 30 نوفمبر 2026.\n` +
+            `أجب اعتماداً على نتائج البحث المرفقة أدناه ولا تقل أنك لا تملك معلومات أو أنك متوقف عند تاريخ سابق طالما أن المعلومة موجودة في النتائج:\n\n` +
+            `${webContext}\n\n` +
+            `سؤال المستخدم: ${originalUserText}`
         };
         break;
       }
     }
   }
 
-  const systemRule = {
-    role: 'system',
-    content:
-      'تاريخ اليوم هو 30 نوفمبر 2026. ' +
-      (webContext
-        ? 'اعتمد على نتائج البحث المرفقة في رسالة المستخدم ولا تعطِ معلومات قديمة تخالفها.'
-        : 'لا تخمّن معلومات حديثة غير مؤكدة؛ وضّح إن كانت المعلومة تحتاج تحققاً مباشراً.')
-  };
-
-  if (baseMessages[0]?.role === 'system') {
-    return [
-      { role: 'system', content: `${baseMessages[0].content}\n\n${systemRule.content}` },
-      ...baseMessages.slice(1)
-    ];
-  }
-  return [systemRule, ...baseMessages];
+  return baseMessages;
 }
 
 app.post('/api/chat', async (req, res) => {
@@ -136,7 +124,7 @@ app.post('/api/chat', async (req, res) => {
       });
     }
 
-    const { model, messages, prompt, history, temperature = 0.7, webSearch = true } = req.body || {};
+    const { model, messages, prompt, history, temperature = 0.25, webSearch = true } = req.body || {};
     const searchQuery =
       typeof prompt === 'string' && prompt.trim()
         ? prompt.trim()
@@ -148,9 +136,9 @@ app.post('/api/chat', async (req, res) => {
     if (webSearch && searchQuery) {
       try {
         webContext = await searchWeb(searchQuery);
-        console.log('webContext length:', webContext.length);
+        console.log('webContext preview:', webContext.slice(0, 300));
       } catch (searchErr) {
-        console.warn('Web search skipped:', searchErr.message);
+        console.warn('Web search error:', searchErr.message);
       }
     }
 
