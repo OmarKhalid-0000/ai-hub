@@ -8,15 +8,18 @@ const PORT = process.env.PORT || 3000;
 
 const API_KEY = process.env.SOVEREIGNEG_API_KEY || process.env.SOVEREIGN_API_KEY;
 const BASE_URL = (process.env.SOVEREIGNEG_BASE_URL || '').replace(/\/+$/, '');
+const TAVILY_API_KEY = process.env.TAVILY_API_KEY;
 
 const MODEL_MAP = {
-  chatgpt: 'gpt-6.2-astra',          
-  gemini: 'gemini-4-argon',    
-  claude: 'claude-sonnet-5.5',   
-  deepseek: 'deepseek-v4.1-flash-1017',   
-  grok: 'grok-4.7',              
-  copilot: 'GPT‑5.6'         
+  chatgpt: 'gpt-6.2-sol',
+  gemini: 'gemini-4-argon',
+  claude: 'claude-sonnet-5.5',
+  deepseek: 'deepseek-v4.1-flash-1017',
+  grok: 'grok-4.7',
+  copilot: 'GPT‑5.6'
 };
+
+const searchCache = new Map();
 
 app.use(cors());
 app.use(express.json({ limit: '2mb' }));
@@ -29,25 +32,88 @@ app.get('/', (req, res) => {
 app.get('/health', (req, res) => {
   res.json({
     ok: true,
-    configured: Boolean(API_KEY && BASE_URL)
+    configured: Boolean(API_KEY && BASE_URL),
+    webSearchConfigured: Boolean(TAVILY_API_KEY)
   });
 });
 
-function normalizeMessages({ messages, prompt, history }) {
-  if (Array.isArray(messages) && messages.length > 0) {
-    return messages;
+async function searchWeb(query) {
+  if (!TAVILY_API_KEY) {
+    throw new Error('Missing TAVILY_API_KEY on server');
   }
-  const built = [];
-  if (Array.isArray(history)) {
-    for (const h of history) {
-      if (h?.prompt) built.push({ role: 'user', content: h.prompt });
-      if (h?.answer) built.push({ role: 'assistant', content: h.answer });
+
+  const key = query.trim().toLowerCase();
+  const cached = searchCache.get(key);
+  if (cached && Date.now() - cached.ts < 5 * 60 * 1000) {
+    return cached.text;
+  }
+
+  const res = await fetch('https://api.tavily.com/search', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      api_key: TAVILY_API_KEY,
+      query,
+      search_depth: 'basic',
+      max_results: 5
+    })
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.error || `Web search failed (HTTP ${res.status})`);
+  }
+
+  const formatted = (data.results || [])
+    .map((item, idx) =>
+      `[${idx + 1}] ${item.title || 'بدون عنوان'}\n${item.content || ''}\nالمصدر: ${item.url || ''}`
+    )
+    .join('\n\n');
+
+  searchCache.set(key, { ts: Date.now(), text: formatted });
+  return formatted;
+}
+
+function normalizeMessages({ messages, prompt, history, webContext }) {
+  let baseMessages = [];
+
+  if (Array.isArray(messages) && messages.length > 0) {
+    baseMessages = messages.map(m => ({ ...m }));
+  } else {
+    if (Array.isArray(history)) {
+      for (const h of history) {
+        if (h?.prompt) baseMessages.push({ role: 'user', content: h.prompt });
+        if (h?.answer) baseMessages.push({ role: 'assistant', content: h.answer });
+      }
+    }
+    if (typeof prompt === 'string' && prompt.trim()) {
+      baseMessages.push({ role: 'user', content: prompt.trim() });
     }
   }
-  if (typeof prompt === 'string' && prompt.trim()) {
-    built.push({ role: 'user', content: prompt.trim() });
+
+  if (!webContext || baseMessages.length === 0) {
+    return baseMessages;
   }
-  return built;
+
+  for (let i = baseMessages.length - 1; i >= 0; i--) {
+    if (baseMessages[i].role === 'user') {
+      const originalUserText =
+        typeof baseMessages[i].content === 'string'
+          ? baseMessages[i].content
+          : JSON.stringify(baseMessages[i].content);
+
+      baseMessages[i] = {
+        ...baseMessages[i],
+        content:
+          `استخدم نتائج البحث الحديثة التالية للإجابة بدقة واذكر المصادر عند الحاجة:\n\n` +
+          `${webContext}\n\n` +
+          `سؤال المستخدم:\n${originalUserText}`
+      };
+      break;
+    }
+  }
+
+  return baseMessages;
 }
 
 app.post('/api/chat', async (req, res) => {
@@ -58,8 +124,20 @@ app.post('/api/chat', async (req, res) => {
       });
     }
 
-    const { model, messages, prompt, history, temperature = 0.7 } = req.body || {};
-    const finalMessages = normalizeMessages({ messages, prompt, history });
+    const { model, messages, prompt, history, temperature = 0.7, webSearch = false } = req.body || {};
+    const searchQuery =
+      typeof prompt === 'string' && prompt.trim()
+        ? prompt.trim()
+        : [...(Array.isArray(messages) ? messages : [])]
+            .reverse()
+            .find(m => m?.role === 'user' && typeof m?.content === 'string')?.content || '';
+
+    let webContext = '';
+    if (webSearch && searchQuery) {
+      webContext = await searchWeb(searchQuery);
+    }
+
+    const finalMessages = normalizeMessages({ messages, prompt, history, webContext });
 
     if (!model || finalMessages.length === 0) {
       return res.status(400).json({
@@ -100,6 +178,7 @@ app.post('/api/chat', async (req, res) => {
     return res.json({
       model,
       upstreamModel,
+      webSearchUsed: Boolean(webSearch && webContext),
       reply,
       text: reply,
       raw: data
@@ -107,7 +186,7 @@ app.post('/api/chat', async (req, res) => {
   } catch (err) {
     console.error('Proxy error:', err);
     return res.status(500).json({
-      error: 'Internal server error while contacting Sovereign API'
+      error: err?.message || 'Internal server error while contacting Sovereign API'
     });
   }
 });
@@ -115,4 +194,3 @@ app.post('/api/chat', async (req, res) => {
 app.listen(PORT, () => {
   console.log(`AI Hub backend running on port ${PORT}`);
 });
- 
