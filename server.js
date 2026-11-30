@@ -10,11 +10,11 @@ const API_KEY = process.env.SOVEREIGNEG_API_KEY || process.env.SOVEREIGN_API_KEY
 const BASE_URL = (process.env.SOVEREIGNEG_BASE_URL || '').replace(/\/+$/, '');
 
 const MODEL_MAP = {
-  chatgpt: 'GPT-6.2',
-  gemini: 'gemini-4-hydrogen',
+  chatgpt: 'gpt-4o-mini',
+  gemini: 'gemini-2.5-flash',
   claude: 'claude-haiku-4.5',
   deepseek: 'DeepSeek-V4.1-Flash-1017',
-  grok: 'Grok 4.7',
+  grok: 'grok-4.7',
   copilot: 'gpt-4o'
 };
 
