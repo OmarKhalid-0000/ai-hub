@@ -115,3 +115,4 @@ app.post('/api/chat', async (req, res) => {
 app.listen(PORT, () => {
   console.log(`AI Hub backend running on port ${PORT}`);
 });
+ 
