@@ -758,21 +758,83 @@ function exportChat(c){
 }
 
 /* =====================================================================
-   8) Auth (client-side demo — replace with a real backend)
+   8) Auth (Firebase Google Authentication)
    ===================================================================== */
+const FIREBASE_CONFIG = {
+  apiKey: 'YOUR_API_KEY',
+  authDomain: 'ai-hub-cf892.firebaseapp.com',
+  projectId: 'ai-hub-cf892',
+  storageBucket: 'ai-hub-cf892.firebasestorage.app',
+  messagingSenderId: 'YOUR_MESSAGING_SENDER_ID',
+  appId: 'YOUR_APP_ID'
+};
+
+let fbAuth = null, fbProvider = null, fbSignInPopup = null, fbSignOut = null;
+
+async function initFirebaseAuth(){
+  try {
+    const [{ initializeApp }, { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged }] = await Promise.all([
+      import('https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js'),
+      import('https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js')
+    ]);
+    const app = initializeApp(FIREBASE_CONFIG);
+    fbAuth = getAuth(app);
+    fbProvider = new GoogleAuthProvider();
+    fbSignInPopup = signInWithPopup;
+    fbSignOut = signOut;
+    onAuthStateChanged(fbAuth, user => {
+      if (user) {
+        const name = user.displayName || t('googleUser');
+        const email = user.email || '';
+        const changed = !state.user || state.user.email !== email;
+        state.user = { name, email, uid: user.uid, photo: user.photoURL || '' };
+        LS.set('aihub_user', state.user);
+        if (changed) loadChats();
+        renderAll();
+      } else if (state.user) {
+        state.user = null;
+        localStorage.removeItem('aihub_user');
+        loadChats();
+        renderAll();
+      }
+    });
+  } catch (err) {
+    console.error('Firebase Auth init error:', err);
+  }
+}
+
 function login(name,email){
   state.user={name,email}; LS.set('aihub_user',state.user);
   loadChats(); $('#loginModal').classList.remove('open'); renderAll(); toast(t('welcome')(name));
 }
-function loginWithGoogle(){
-  const name=t('googleUser');
-  login(name,'google.user@gmail.com');
+async function loginWithGoogle(){
+  if (!fbAuth || !fbSignInPopup || FIREBASE_CONFIG.apiKey === 'YOUR_API_KEY') {
+    toast(state.lang === 'ar' ? 'أضف بيانات firebaseConfig أولاً في الكود' : 'Set your firebaseConfig in the code first');
+    return;
+  }
+  try {
+    const res = await fbSignInPopup(fbAuth, fbProvider);
+    const u = res.user;
+    login(u.displayName || t('googleUser'), u.email || '');
+  } catch (err) {
+    if (err?.code !== 'auth/popup-closed-by-user') {
+      toast((state.lang === 'ar' ? 'فشل تسجيل الدخول: ' : 'Login failed: ') + (err?.message || err));
+    }
+  }
 }
-function loginAsGuest(){
+async function loginAsGuest(){
+  if (fbAuth && fbSignOut && fbAuth.currentUser) {
+    try { await fbSignOut(fbAuth); } catch (e) {}
+  }
   state.user=null; localStorage.removeItem('aihub_user');
   loadChats(); $('#loginModal').classList.remove('open'); renderAll(); toast(t('guestLogin'));
 }
-function logout(){ state.user=null; localStorage.removeItem('aihub_user'); loadChats(); renderAll(); toast(t('loggedOut')) }
+async function logout(){
+  if (fbAuth && fbSignOut && fbAuth.currentUser) {
+    try { await fbSignOut(fbAuth); } catch (e) {}
+  }
+  state.user=null; localStorage.removeItem('aihub_user'); loadChats(); renderAll(); toast(t('loggedOut'));
+}
 
 /* =====================================================================
    9) Events
@@ -834,7 +896,7 @@ document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ $('#loginModal').
 /* =====================================================================
    10) Init
    ===================================================================== */
-applyTheme(); loadChats(); renderAll();
+applyTheme(); loadChats(); renderAll(); initFirebaseAuth();
 </script>
 </body>
 </html>
