@@ -8,7 +8,11 @@ const PORT = process.env.PORT || 3000;
 
 const API_KEY = process.env.SOVEREIGNEG_API_KEY || process.env.SOVEREIGN_API_KEY;
 const BASE_URL = (process.env.SOVEREIGNEG_BASE_URL || '').replace(/\/+$/, '');
-const TAVILY_API_KEY = process.env.TAVILY_API_KEY;
+
+// مفتاح البحث (يفضل وضعه في .env تحت اسم SEARCH_API_KEY)
+const SEARCH_API_KEY = process.env.SEARCH_API_KEY || 'sk-eafead34c20076e57ea76c950f251ab1';
+const SEARCH_BASE_URL = (process.env.SEARCH_BASE_URL || 'https://api.deepseek.com').replace(/\/+$/, '');
+const SEARCH_MODEL = process.env.SEARCH_MODEL || 'deepseek-chat';
 
 const MODEL_MAP = {
   chatgpt: 'gpt-6.2-sol',
@@ -33,13 +37,13 @@ app.get('/health', (req, res) => {
   res.json({
     ok: true,
     configured: Boolean(API_KEY && BASE_URL),
-    webSearchConfigured: Boolean(TAVILY_API_KEY)
+    webSearchConfigured: Boolean(SEARCH_API_KEY)
   });
 });
 
 async function searchWeb(query) {
-  if (!TAVILY_API_KEY) {
-    throw new Error('Missing TAVILY_API_KEY on server');
+  if (!SEARCH_API_KEY) {
+    throw new Error('Missing SEARCH_API_KEY on server');
   }
 
   const key = query.trim().toLowerCase();
@@ -48,27 +52,57 @@ async function searchWeb(query) {
     return cached.text;
   }
 
-  const res = await fetch('https://api.tavily.com/search', {
+  // جلب نتائج البحث الحية من DuckDuckGo بدون الحاجة لمفتاح خارجي إضافي
+  const ddgUrl = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
+  const ddgRes = await fetch(ddgUrl, {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+    }
+  });
+
+  if (!ddgRes.ok) {
+    throw new Error(`Web search failed (HTTP ${ddgRes.status})`);
+  }
+
+  const html = await ddgRes.text();
+  const snippets = [];
+  const regex = /<a[^>]*class="result__snippet"[^>]*>([\s\S]*?)<\/a>/gi;
+  let match;
+  while ((match = regex.exec(html)) && snippets.length < 5) {
+    const clean = match[1].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+    if (clean) snippets.push(`[${snippets.length + 1}] ${clean}`);
+  }
+
+  const rawResults = snippets.join('\n\n');
+  if (!rawResults) return '';
+
+  // تنقيح وتلخيص النتائج عبر مفتاح DeepSeek قبل تمريرها لبقية النماذج
+  const summaryRes = await fetch(`${SEARCH_BASE_URL}/chat/completions`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${SEARCH_API_KEY}`
+    },
     body: JSON.stringify({
-      api_key: TAVILY_API_KEY,
-      query,
-      search_depth: 'basic',
-      max_results: 5
+      model: SEARCH_MODEL,
+      temperature: 0.2,
+      messages: [
+        {
+          role: 'system',
+          content: 'لخّص الحقائق والأرقام والتواريخ الحديثة من نتائج البحث التالية بدقة وبدون إضافة أي معلومات غير موجودة في النص.'
+        },
+        {
+          role: 'user',
+          content: `السؤال: ${query}\n\nنتائج البحث:\n${rawResults}`
+        }
+      ]
     })
   });
 
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(data?.error || `Web search failed (HTTP ${res.status})`);
-  }
-
-  const formatted = (data.results || [])
-    .map((item, idx) =>
-      `[${idx + 1}] ${item.title || 'بدون عنوان'}\n${item.content || ''}\nالمصدر: ${item.url || ''}`
-    )
-    .join('\n\n');
+  const summaryData = await summaryRes.json().catch(() => ({}));
+  const formatted = summaryRes.ok
+    ? (summaryData?.choices?.[0]?.message?.content || rawResults)
+    : rawResults;
 
   searchCache.set(key, { ts: Date.now(), text: formatted });
   return formatted;
@@ -105,7 +139,7 @@ function normalizeMessages({ messages, prompt, history, webContext }) {
       baseMessages[i] = {
         ...baseMessages[i],
         content:
-          `استخدم نتائج البحث الحديثة التالية للإجابة بدقة واذكر المصادر عند الحاجة:\n\n` +
+          `استخدم المعلومات الحديثة التالية المستخرجة من الإنترنت للإجابة بدقة:\n\n` +
           `${webContext}\n\n` +
           `سؤال المستخدم:\n${originalUserText}`
       };
@@ -124,7 +158,7 @@ app.post('/api/chat', async (req, res) => {
       });
     }
 
-    const { model, messages, prompt, history, temperature = 0.7, webSearch = false } = req.body || {};
+    const { model, messages, prompt, history, temperature = 0.7, webSearch = true } = req.body || {};
     const searchQuery =
       typeof prompt === 'string' && prompt.trim()
         ? prompt.trim()
@@ -134,7 +168,11 @@ app.post('/api/chat', async (req, res) => {
 
     let webContext = '';
     if (webSearch && searchQuery) {
-      webContext = await searchWeb(searchQuery);
+      try {
+        webContext = await searchWeb(searchQuery);
+      } catch (searchErr) {
+        console.warn('Web search skipped:', searchErr.message);
+      }
     }
 
     const finalMessages = normalizeMessages({ messages, prompt, history, webContext });
