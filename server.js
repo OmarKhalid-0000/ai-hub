@@ -10,12 +10,12 @@ const API_KEY = process.env.SOVEREIGNEG_API_KEY || process.env.SOVEREIGN_API_KEY
 const BASE_URL = (process.env.SOVEREIGNEG_BASE_URL || '').replace(/\/+$/, '');
 
 const MODEL_MAP = {
-  chatgpt: 'gpt-4o-mini',
-  gemini: 'gemini-2.5-flash',
-  claude: 'claude-haiku-4.5',
-  deepseek: 'DeepSeek-V4.1-Flash-1017',
-  grok: 'grok-4.7',
-  copilot: 'gpt-4o'
+  chatgpt: 'gpt-6.2-astra',          
+  gemini: 'gemini-4-argon',    
+  claude: 'claude-sonnet-5.5',   
+  deepseek: 'deepseek-v4.1-flash-1017',   
+  grok: 'grok-4.7',              
+  copilot: 'GPT‑5.6'         
 };
 
 app.use(cors());
