@@ -14,12 +14,12 @@ const TAVILY_API_KEY = process.env.TAVILY_API_KEY;
 
 // أسماء الموديلات: يمكن تغيير أي منها من .env أو تعديلها هنا مباشرة
 const MODEL_MAP = {
-  chatgpt: process.env.MODEL_CHATGPT || 'openai/gpt-4o-mini',
-  gemini: process.env.MODEL_GEMINI || 'google/gemini-2.0-flash-001',
-  claude: process.env.MODEL_CLAUDE || 'anthropic/claude-3.5-haiku',
-  deepseek: process.env.MODEL_DEEPSEEK || 'deepseek/deepseek-chat',
-  grok: process.env.MODEL_GROK || 'x-ai/grok-2-1212',
-  copilot: process.env.MODEL_COPILOT || 'openai/gpt-4o'
+  chatgpt: process.env.MODEL_CHATGPT || 'openai/openai/gpt-6.2-sol',
+  gemini: process.env.MODEL_GEMINI || 'google/gemini-4-neon',
+  claude: process.env.MODEL_CLAUDE || 'anthropic/claude-opus-5.5',
+  deepseek: process.env.MODEL_DEEPSEEK || 'deepseek/deepseek-v4-pro-0813',
+  grok: process.env.MODEL_GROK || 'x-ai/grok-4.7',
+  copilot: process.env.MODEL_COPILOT || 'openai/gpt-6.1-sol'
 };
 
 const searchCache = new Map();
