@@ -12,7 +12,7 @@ const SITE_URL = process.env.SITE_URL || `http://localhost:${PORT}`;
 const SITE_NAME = process.env.SITE_NAME || 'AI Hub';
 const TAVILY_API_KEY = process.env.TAVILY_API_KEY;
 
-// ضع المعرّفات الصحيحة من OpenRouter في ملف .env أو عدّلها هنا مباشرة
+// أسماء الموديلات: يمكن تغيير أي منها من .env أو تعديلها هنا مباشرة
 const MODEL_MAP = {
   chatgpt: process.env.MODEL_CHATGPT || 'openai/gpt-4o-mini',
   gemini: process.env.MODEL_GEMINI || 'google/gemini-2.0-flash-001',
@@ -24,6 +24,7 @@ const MODEL_MAP = {
 
 const searchCache = new Map();
 
+// تاريخ اليوم الحقيقي بدل التاريخ الثابت
 function todayArabic() {
   return new Date().toLocaleDateString('ar-EG', {
     year: 'numeric',
@@ -82,7 +83,7 @@ async function searchWeb(query) {
     body: JSON.stringify({
       query: cleanQuery,
       search_depth: 'advanced',
-      max_results: 8,
+      max_results: 8, // مصادر أكثر للمقارنة والتأكد
       include_answer: false
     })
   });
@@ -142,6 +143,7 @@ function normalizeMessages({ messages, prompt, history, webContext }) {
     }
   }
 
+  // رسالة النظام تُضاف دائماً في البداية
   return [{ role: 'system', content: buildSystemPrompt() }, ...baseMessages];
 }
 
@@ -165,6 +167,7 @@ app.post('/api/chat', async (req, res) => {
     if (webSearch && searchQuery) {
       try {
         webContext = await searchWeb(searchQuery);
+        console.log('webContext preview:', webContext.slice(0, 300));
       } catch (searchErr) {
         console.warn('Web search error:', searchErr.message);
       }
