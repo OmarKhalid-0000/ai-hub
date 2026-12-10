@@ -6,24 +6,24 @@ require('dotenv').config();
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-const API_KEY = process.env.SOVEREIGNEG_API_KEY || process.env.SOVEREIGN_API_KEY;
-const BASE_URL = (process.env.SOVEREIGNEG_BASE_URL || '').replace(/\/+$/, '');
-// تم حذف المفتاح المكتوب داخل الكود. ضعه في ملف .env فقط
+const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY;
+const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
+const SITE_URL = process.env.SITE_URL || `http://localhost:${PORT}`;
+const SITE_NAME = process.env.SITE_NAME || 'AI Hub';
 const TAVILY_API_KEY = process.env.TAVILY_API_KEY;
 
-// أسماء الموديلات: يمكن تغيير أي منها من .env بدون تعديل الكود
+// ضع المعرّفات الصحيحة من OpenRouter في ملف .env أو عدّلها هنا مباشرة
 const MODEL_MAP = {
-  chatgpt: process.env.MODEL_CHATGPT || 'gpt-6.2-sol',
-  gemini: process.env.MODEL_GEMINI || 'gemini-4-argon',
-  claude: process.env.MODEL_CLAUDE || 'claude-sonnet-5-5',
-  deepseek: process.env.MODEL_DEEPSEEK || 'deepseek-v4.1-flash-1017',
-  grok: process.env.MODEL_GROK || 'grok-4.7',
-  copilot: process.env.MODEL_COPILOT || 'gpt-4o'
+  chatgpt: process.env.MODEL_CHATGPT || 'openai/gpt-4o-mini',
+  gemini: process.env.MODEL_GEMINI || 'google/gemini-2.0-flash-001',
+  claude: process.env.MODEL_CLAUDE || 'anthropic/claude-3.5-haiku',
+  deepseek: process.env.MODEL_DEEPSEEK || 'deepseek/deepseek-chat',
+  grok: process.env.MODEL_GROK || 'x-ai/grok-2-1212',
+  copilot: process.env.MODEL_COPILOT || 'openai/gpt-4o'
 };
 
 const searchCache = new Map();
 
-// تاريخ اليوم الحقيقي بدل التاريخ الثابت
 function todayArabic() {
   return new Date().toLocaleDateString('ar-EG', {
     year: 'numeric',
@@ -56,7 +56,7 @@ app.get('/', (req, res) => {
 app.get('/health', (req, res) => {
   res.json({
     ok: true,
-    configured: Boolean(API_KEY && BASE_URL),
+    configured: Boolean(OPENROUTER_API_KEY),
     webSearchConfigured: Boolean(TAVILY_API_KEY)
   });
 });
@@ -82,7 +82,7 @@ async function searchWeb(query) {
     body: JSON.stringify({
       query: cleanQuery,
       search_depth: 'advanced',
-      max_results: 8, // مصادر أكثر للمقارنة والتأكد
+      max_results: 8,
       include_answer: false
     })
   });
@@ -142,15 +142,14 @@ function normalizeMessages({ messages, prompt, history, webContext }) {
     }
   }
 
-  // رسالة النظام تُضاف دائماً في البداية
   return [{ role: 'system', content: buildSystemPrompt() }, ...baseMessages];
 }
 
 app.post('/api/chat', async (req, res) => {
   try {
-    if (!API_KEY || !BASE_URL) {
+    if (!OPENROUTER_API_KEY) {
       return res.status(500).json({
-        error: 'Missing API key or SOVEREIGNEG_BASE_URL on server'
+        error: 'Missing OPENROUTER_API_KEY on server'
       });
     }
 
@@ -166,7 +165,6 @@ app.post('/api/chat', async (req, res) => {
     if (webSearch && searchQuery) {
       try {
         webContext = await searchWeb(searchQuery);
-        console.log('webContext preview:', webContext.slice(0, 300));
       } catch (searchErr) {
         console.warn('Web search error:', searchErr.message);
       }
@@ -182,11 +180,13 @@ app.post('/api/chat', async (req, res) => {
 
     const upstreamModel = MODEL_MAP[model] || model;
 
-    const upstreamResponse = await fetch(`${BASE_URL}/chat/completions`, {
+    const upstreamResponse = await fetch(OPENROUTER_URL, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${API_KEY}`
+        'Authorization': `Bearer ${OPENROUTER_API_KEY}`,
+        'HTTP-Referer': SITE_URL,
+        'X-Title': SITE_NAME
       },
       body: JSON.stringify({
         model: upstreamModel,
@@ -199,7 +199,7 @@ app.post('/api/chat', async (req, res) => {
 
     if (!upstreamResponse.ok) {
       return res.status(upstreamResponse.status).json({
-        error: data?.error?.message || data?.error || 'Upstream API request failed',
+        error: data?.error?.message || data?.error || 'OpenRouter API request failed',
         details: data
       });
     }
@@ -221,7 +221,7 @@ app.post('/api/chat', async (req, res) => {
   } catch (err) {
     console.error('Proxy error:', err);
     return res.status(500).json({
-      error: err?.message || 'Internal server error while contacting Sovereign API'
+      error: err?.message || 'Internal server error while contacting OpenRouter'
     });
   }
 });
